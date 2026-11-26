@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Local Voice AI Pipeline — OpenAI Realtime Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    .pulse-ring { animation: pulseRing 1.6s cubic-bezier(0.24, 0, 0.38, 1) infinite; }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
+
+  <!-- Top Navigation -->
+  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-tr from-emerald-500 to-cyan-500 flex items-center justify-center font-bold text-lg text-slate-950 shadow-lg shadow-emerald-500/20">
+          V
+        </div>
+        <div>
+          <span class="font-bold text-lg text-slate-100 tracking-tight">Local Voice AI Pipeline</span>
+          <span class="hidden sm:inline-block ml-2 px-2 py-0.5 text-xs font-semibold rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            OpenAI Realtime /v1/realtime
+          </span>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-4 text-xs sm:text-sm">
+        <div id="ws-badge" class="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700">
+          <span id="ws-dot" class="h-2 w-2 rounded-full bg-amber-400"></span>
+          <span id="ws-label" class="text-slate-300 font-mono">WS: Connecting</span>
+        </div>
+        <a href="/docs" target="_blank" class="text-slate-400 hover:text-cyan-400 transition-colors">API Docs</a>
+        <a href="https://github.com/jayshreeganesh/voice-ai-pipeline" target="_blank" class="text-slate-400 hover:text-slate-100 transition-colors">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Backend Status Bar -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-slate-400 uppercase font-semibold">1. VAD Engine</div>
+        <div id="backend-vad" class="text-emerald-400 font-mono mt-1 truncate">Loading...</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-slate-400 uppercase font-semibold">2. STT Engine</div>
+        <div id="backend-stt" class="text-cyan-400 font-mono mt-1 truncate">Loading...</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-slate-400 uppercase font-semibold">3. LLM Reasoner</div>
+        <div id="backend-llm" class="text-purple-400 font-mono mt-1 truncate">Loading...</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-slate-400 uppercase font-semibold">4. TTS Synthesizer</div>
+        <div id="backend-tts" class="text-amber-400 font-mono mt-1 truncate">Loading...</div>
+      </div>
+    </div>
+
+    <!-- Main Two-Column Studio Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- Left Panel: Controls, Mic & Audio Input (5 cols) -->
+      <div class="lg:col-span-5 space-y-5">
+
+        <!-- Live Microphone Card -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Voice Input Capture</h2>
+            <span id="mic-status" class="text-xs font-mono text-slate-400">Idle</span>
+          </div>
+
+          <canvas id="waveform" width="420" height="84" class="w-full h-20 bg-slate-950 border border-slate-800 rounded-xl"></canvas>
+
+          <div class="flex items-center gap-3">
+            <button
+              id="mic-btn"
+              onclick="toggleRecording()"
+              class="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-slate-950 font-bold text-sm transition-all flex items-center justify-center space-x-2"
+            >
+              <span id="mic-btn-label">Start Microphone Turn</span>
+            </button>
+            <button
+              onclick="sendBargeIn()"
+              title="Send OpenAI Realtime response.cancel"
+              class="py-3 px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 font-semibold text-xs transition-all"
+            >
+              Barge-In Cancel
+            </button>
+          </div>
+
+          <p class="text-xs text-slate-400">
+            Click <strong>Start Microphone Turn</strong> to record speech (auto-encoded to PCM16 WAV), or use one-click simulator presets below without a microphone.
+          </p>
+        </div>
+
+        <!-- Text / Simulator Fallback Card -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Realtime Simulator & Presets</h2>
+
+          <div class="flex flex-wrap gap-2">
+            <button onclick="runPreset('Hello, verify my local Voice AI pipeline.')" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+              Pipeline Health Turn
+            </button>
+            <button onclick="runPreset('Explain how VAD, STT, LLM, and TTS connect in this architecture.')" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+              Explain Architecture
+            </button>
+            <button onclick="runPreset('How does OpenAI Realtime sentence chunking reduce voice latency?')" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+              Latency & Chunking
+            </button>
+            <button onclick="runSyntheticAudioTurn()" class="px-2.5 py-1.5 text-xs rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300">
+              Stream Server Sample WAV
+            </button>
+          </div>
+
+          <div class="flex gap-2">
+            <input
+              id="text-turn-input"
+              type="text"
+              placeholder="Or type a spoken query to send over /v1/realtime..."
+              class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+              onkeydown="if(event.key==='Enter') sendTextRealtime()"
+            />
+            <button
+              onclick="sendTextRealtime()"
+              class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-400 font-semibold text-sm transition-all"
+            >
+              Send
+            </button>
+          </div>
+
+          <!-- Voice & Session Settings -->
+          <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800/80 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1 font-medium">Voice Profile</label>
+              <select id="voice-select" onchange="updateSessionConfig()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200">
+                <option value="alloy">alloy (145 Hz Neutral)</option>
+                <option value="echo">echo (110 Hz Deep)</option>
+                <option value="nova">nova (195 Hz Warm)</option>
+                <option value="onyx">onyx (92 Hz Bass)</option>
+                <option value="shimmer">shimmer (215 Hz Bright)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1 font-medium">Audio Playback</label>
+              <select id="playback-mode" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200">
+                <option value="webspeech_and_pcm">Natural Browser Voice + PCM</option>
+                <option value="pcm_only">Server PCM24k WAV Only</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stage Latency Waterfall -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Pipeline Latency Waterfall</h2>
+            <span id="lat-total" class="text-xs font-mono text-emerald-400 font-bold">-- ms</span>
+          </div>
+          <div class="w-full h-3 rounded-full bg-slate-950 overflow-hidden flex border border-slate-800">
+            <div id="bar-vad" class="bg-emerald-500 h-full transition-all" style="width: 0%"></div>
+            <div id="bar-stt" class="bg-cyan-500 h-full transition-all" style="width: 0%"></div>
+            <div id="bar-llm" class="bg-purple-500 h-full transition-all" style="width: 0%"></div>
+            <div id="bar-tts" class="bg-amber-500 h-full transition-all" style="width: 0%"></div>
+          </div>
+          <div class="grid grid-cols-4 gap-2 text-center text-xs font-mono">
+            <div class="p-1.5 rounded bg-slate-950 border border-slate-800">
+              <div class="text-emerald-400">VAD</div>
+              <div id="lat-vad" class="text-slate-300 mt-0.5">--</div>
+            </div>
+            <div class="p-1.5 rounded bg-slate-950 border border-slate-800">
+              <div class="text-cyan-400">STT</div>
+              <div id="lat-stt" class="text-slate-300 mt-0.5">--</div>
+            </div>
+            <div class="p-1.5 rounded bg-slate-950 border border-slate-800">
+              <div class="text-purple-400">LLM</div>
+              <div id="lat-llm" class="text-slate-300 mt-0.5">--</div>
+            </div>
+            <div class="p-1.5 rounded bg-slate-950 border border-slate-800">
+              <div class="text-amber-400">TTS</div>
+              <div id="lat-tts" class="text-slate-300 mt-0.5">--</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Panel: Transcript History & OpenAI Realtime Event Log (7 cols) -->
+      <div class="lg:col-span-7 space-y-5 flex flex-col">
+
+        <!-- Conversation Transcript & Audio Outputs -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex-1 flex flex-col min-h-[340px]">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">Voice Conversation Stream</h2>
+            <button onclick="clearTranscript()" class="text-xs text-slate-400 hover:text-slate-200">Clear</button>
+          </div>
+          <div id="chat-feed" class="flex-1 overflow-y-auto space-y-3 py-4 max-h-[360px]">
+            <div class="text-center text-xs text-slate-500 py-10">
+              Ready for voice input. Click "Start Microphone Turn" or choose a preset to test the local pipeline.
+            </div>
+          </div>
+        </div>
+
+        <!-- OpenAI Realtime Protocol Event Inspector -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-200 uppercase tracking-wider">OpenAI Realtime Event Stream (/v1/realtime)</h2>
+            <span id="event-count" class="text-xs font-mono text-slate-400">0 events</span>
+          </div>
+          <div id="event-log" class="bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs h-52 overflow-y-auto space-y-1 text-slate-300">
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-800 py-4 text-center text-xs text-slate-500">
+    Local Voice AI Pipeline • Project 6 • VAD + STT + LLM + TTS • OpenAI Realtime Protocol Compatible
+  </footer>
+
+  <script>
+    let ws = null;
+    let isRecording = false;
+    let mediaStream = null;
+    let audioCtx = null;
+    let analyser = null;
+    let scriptNode = null;
+    let recordedSamples = [];
+    let recordedSampleRate = 24000;
+    let animFrameId = null;
+    let eventCounter = 0;
+    let activeAssistantBubble = null;
+    let activeTranscriptText = "";
+    let streamingPcmChunks = [];
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadHealthDiagnostics();
+      connectRealtimeWS();
+      drawIdleWaveform();
+    });
+
+    async function loadHealthDiagnostics() {
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        document.getElementById('backend-vad').innerText = data.active_backends.vad;
+        document.getElementById('backend-stt').innerText = data.active_backends.stt;
+        document.getElementById('backend-llm').innerText = data.active_backends.llm;
+        document.getElementById('backend-tts').innerText = data.active_backends.tts;
+      } catch (e) {
+        console.error('Health check failed:', e);
+      }
+    }
+
+    function connectRealtimeWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${proto}//${location.host}/v1/realtime`;
+      ws = new WebSocket(url);
+
+      ws.onopen = () => {
+        document.getElementById('ws-dot').className = 'h-2 w-2 rounded-full bg-emerald-400';
+        document.getElementById('ws-label').innerText = 'WS: Connected';
+      };
+
+      ws.onclose = () => {
+        document.getElementById('ws-dot').className = 'h-2 w-2 rounded-full bg-rose-400';
+        document.getElementById('ws-label').innerText = 'WS: Reconnecting...';
+        setTimeout(connectRealtimeWS, 3000);
+      };
+
+      ws.onmessage = (msg) => {
+        const evt = JSON.parse(msg.data);
+        logRealtimeEvent('IN', evt);
+        handleServerEvent(evt);
+      };
+    }
+
+    function logRealtimeEvent(dir, evt) {
+      eventCounter++;
+      document.getElementById('event-count').innerText = `${eventCounter} events`;
+      const container = document.getElementById('event-log');
+      const color = dir === 'OUT' ? 'text-cyan-400' : (evt.type === 'error' ? 'text-rose-400' : 'text-emerald-400');
+
+      const summaryObj = { ...evt };
+      if (summaryObj.delta && evt.type === 'response.audio.delta') {
+        summaryObj.delta = `<base64 PCM16: ${summaryObj.delta.length} chars>`;
+      }
+      if (summaryObj.audio && evt.type === 'input_audio_buffer.append') {
+        summaryObj.audio = `<base64 PCM16: ${summaryObj.audio.length} chars>`;
+      }
+
+      const row = document.createElement('div');
+      row.innerHTML = `<span class="${color} font-bold">[${dir}] ${evt.type}</span> <span class="text-slate-500">${JSON.stringify(summaryObj).slice(0, 140)}</span>`;
+      container.appendChild(row);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function sendWS(payload) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        alert("WebSocket is still connecting. Please wait a second.");
+        return false;
+      }
+      logRealtimeEvent('OUT', payload);
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+
+    function updateSessionConfig() {
+      const voice = document.getElementById('voice-select').value;
+      sendWS({ type: 'session.update', session: { voice } });
+    }
+
+    function sendBargeIn() {
+      window.speechSynthesis && window.speechSynthesis.cancel();
+      sendWS({ type: 'response.cancel' });
+    }
+
+    function handleServerEvent(evt) {
+      if (evt.type === 'conversation.item.created' && evt.item?.role === 'user') {
+        const transcript = evt.item.content?.[0]?.transcript || evt.item.content?.[0]?.text || '';
+        if (transcript) {
+          appendChatBubble('user', transcript);
+        }
+      } else if (evt.type === 'response.created') {
+        activeTranscriptText = "";
+        streamingPcmChunks = [];
+        activeAssistantBubble = appendChatBubble('assistant', 'Thinking...');
+      } else if (evt.type === 'response.audio_transcript.delta') {
+        activeTranscriptText += evt.delta;
+        if (activeAssistantBubble) {
+          activeAssistantBubble.querySelector('.msg-text').innerText = activeTranscriptText;
+        }
+      } else if (evt.type === 'response.audio.delta') {
+        if (evt.delta) {
+          streamingPcmChunks.push(base64ToBytes(evt.delta));
+        }
+      } else if (evt.type === 'response.done') {
+        const finalText = evt.response?.transcript || activeTranscriptText;
+        if (activeAssistantBubble && finalText) {
+          activeAssistantBubble.querySelector('.msg-text').innerText = finalText;
+          if (streamingPcmChunks.length > 0) {
+            const wavUrl = buildWavUrlFromPcmChunks(streamingPcmChunks, 24000);
+            attachAudioPlayer(activeAssistantBubble, wavUrl);
+          }
+        }
+        speakIfNaturalMode(finalText);
+      }
+    }
+
+    function runPreset(text) {
+      document.getElementById('text-turn-input').value = text;
+      sendTextRealtime();
+    }
+
+    async function sendTextRealtime() {
+      const inputEl = document.getElementById('text-turn-input');
+      const text = inputEl.value.trim();
+      if (!text) return;
+      inputEl.value = '';
+
+      // Execute via REST turn endpoint as well to populate exact per-stage telemetry waterfall
+      const voice = document.getElementById('voice-select').value;
+      appendChatBubble('user', text);
+      try {
+        const res = await fetch('/api/v1/voice/turn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transcript_override: text, voice })
+        });
+        const data = await res.json();
+        updateLatencyWaterfall(data.latency);
+        const bubble = appendChatBubble('assistant', data.response_text, `VAD: ${data.vad.engine} | LLM: ${data.backends_used.llm} | TTS: ${data.backends_used.tts}`);
+        const wavUrl = `data:audio/wav;base64,${data.audio_base64}`;
+        attachAudioPlayer(bubble, wavUrl);
+        speakIfNaturalMode(data.response_text);
+
+        // Mirror event signature to WS log for OpenAI Realtime visibility
+        sendWS({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+      } catch (err) {
+        alert('Pipeline request failed: ' + err.message);
+      }
+    }
+
+    async function runSyntheticAudioTurn() {
+      try {
+        const wavRes = await fetch('/api/v1/audio/sample-wav');
+        const wavBuf = await wavRes.arrayBuffer();
+        const b64 = arrayBufferToBase64(wavBuf);
+        await submitWavBase64Turn(b64, 'Server Sample Speech WAV (1.7s with leading/trailing silence)');
+      } catch (err) {
+        alert('Failed loading sample WAV: ' + err.message);
+      }
+    }
+
+    async function submitWavBase64Turn(audioB64, labelOverride = null) {
+      const voice = document.getElementById('voice-select').value;
+      const res = await fetch('/api/v1/voice/turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audio_base64: audioB64, voice })
+      });
+      const data = await res.json();
+      updateLatencyWaterfall(data.latency);
+
+      const userLabel = data.transcript || labelOverride || '(Audio Input)';
+      const vadMeta = `VAD: ${data.vad.has_speech ? 'Speech Detected' : 'Silence'} (${data.vad.segments.length} segs, ${Math.round(data.vad.speech_ratio * 100)}% voiced)`;
+      appendChatBubble('user', userLabel, vadMeta);
+
+      const botMeta = `STT: ${data.backends_used.stt} | LLM: ${data.backends_used.llm} | TTS: ${data.backends_used.tts}`;
+      const bubble = appendChatBubble('assistant', data.response_text, botMeta);
+      const wavUrl = `data:audio/wav;base64,${data.audio_base64}`;
+      attachAudioPlayer(bubble, wavUrl);
+      speakIfNaturalMode(data.response_text);
+    }
+
+    async function toggleRecording() {
+      if (isRecording) {
+        stopRecordingAndSend();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Microphone access requires HTTPS or localhost. Use Simulator Presets below on insecure origins.");
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        recordedSampleRate = audioCtx.sampleRate;
+        const source = audioCtx.createMediaStreamSource(mediaStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512;
+
+        scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+        recordedSamples = [];
+        scriptNode.onaudioprocess = (e) => {
+          if (!isRecording) return;
+          const input = e.inputBuffer.getChannelData(0);
+          recordedSamples.push(new Float32Array(input));
+        };
+
+        source.connect(analyser);
+        analyser.connect(scriptNode);
+        scriptNode.connect(audioCtx.destination);
+
+        isRecording = true;
+        const btn = document.getElementById('mic-btn');
+        btn.classList.add('pulse-ring');
+        btn.className = "flex-1 py-3 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-sm transition-all flex items-center justify-center space-x-2 pulse-ring";
+        document.getElementById('mic-btn-label').innerText = "Stop & Process Speech";
+        document.getElementById('mic-status').innerText = `Recording (${recordedSampleRate} Hz)...`;
+        drawLiveWaveform();
+      } catch (err) {
+        alert("Could not start microphone: " + err.message);
+      }
+    }
+
+    async function stopRecordingAndSend() {
+      isRecording = false;
+      cancelAnimationFrame(animFrameId);
+      if (scriptNode) scriptNode.disconnect();
+      if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+      if (audioCtx) audioCtx.close();
+
+      const btn = document.getElementById('mic-btn');
+      btn.className = "flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-slate-950 font-bold text-sm transition-all flex items-center justify-center space-x-2";
+      document.getElementById('mic-btn-label').innerText = "Start Microphone Turn";
+      document.getElementById('mic-status').innerText = "Processing Turn...";
+      drawIdleWaveform();
+
+      const merged = mergeFloatBuffers(recordedSamples);
+      const wavBuf = encodeFloat32Wav(merged, recordedSampleRate);
+      const b64 = arrayBufferToBase64(wavBuf);
+      await submitWavBase64Turn(b64);
+      document.getElementById('mic-status').innerText = "Idle";
+    }
+
+    function drawLiveWaveform() {
+      if (!isRecording || !analyser) return;
+      const canvas = document.getElementById('waveform');
+      const ctx = canvas.getContext('2d');
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteTimeDomainData(data);
+
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#10b981';
+      ctx.beginPath();
+      const sliceWidth = canvas.width / data.length;
+      let x = 0;
+      for (let i = 0; i < data.length; i++) {
+        const y = (data[i] / 128.0) * (canvas.height / 2);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+        x += sliceWidth;
+      }
+      ctx.stroke();
+      animFrameId = requestAnimationFrame(drawLiveWaveform);
+    }
+
+    function drawIdleWaveform() {
+      const canvas = document.getElementById('waveform');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height / 2);
+      ctx.lineTo(canvas.width, canvas.height / 2);
+      ctx.stroke();
+    }
+
+    function updateLatencyWaterfall(lat) {
+      const total = Math.max(lat.total_ms, 0.1);
+      document.getElementById('lat-total').innerText = `${lat.total_ms} ms total`;
+      document.getElementById('lat-vad').innerText = `${lat.vad_ms} ms`;
+      document.getElementById('lat-stt').innerText = `${lat.stt_ms} ms`;
+      document.getElementById('lat-llm').innerText = `${lat.llm_ms} ms`;
+      document.getElementById('lat-tts').innerText = `${lat.tts_ms} ms`;
+
+      document.getElementById('bar-vad').style.width = `${(lat.vad_ms / total) * 100}%`;
+      document.getElementById('bar-stt').style.width = `${(lat.stt_ms / total) * 100}%`;
+      document.getElementById('bar-llm').style.width = `${(lat.llm_ms / total) * 100}%`;
+      document.getElementById('bar-tts').style.width = `${(lat.tts_ms / total) * 100}%`;
+    }
+
+    function appendChatBubble(role, text, meta = "") {
+      const feed = document.getElementById('chat-feed');
+      if (feed.children.length === 1 && feed.firstElementChild.classList.contains('text-center')) {
+        feed.innerHTML = '';
+      }
+      const wrapper = document.createElement('div');
+      wrapper.className = role === 'user' ? 'flex justify-end' : 'flex justify-start';
+      const cardClass = role === 'user'
+        ? 'bg-cyan-500/15 border border-cyan-500/30 text-slate-100 rounded-2xl rounded-tr-sm p-3.5 max-w-[85%]'
+        : 'bg-slate-800/80 border border-slate-700 text-slate-100 rounded-2xl rounded-tl-sm p-3.5 max-w-[85%]';
+      wrapper.innerHTML = `
+        <div class="${cardClass}">
+          <div class="text-xs font-bold uppercase tracking-wider mb-1 ${role === 'user' ? 'text-cyan-400' : 'text-emerald-400'}">${role === 'user' ? 'User Audio Input' : 'Voice AI Assistant'}</div>
+          <div class="msg-text text-sm leading-relaxed">${escapeHtml(text)}</div>
+          ${meta ? `<div class="text-[11px] font-mono text-slate-400 mt-2">${escapeHtml(meta)}</div>` : ''}
+          <div class="audio-slot mt-2"></div>
+        </div>
+      `;
+      feed.appendChild(wrapper);
+      feed.scrollTop = feed.scrollHeight;
+      return wrapper;
+    }
+
+    function attachAudioPlayer(bubbleEl, wavDataUrl) {
+      const slot = bubbleEl.querySelector('.audio-slot');
+      if (!slot) return;
+      const mode = document.getElementById('playback-mode').value;
+      slot.innerHTML = `<audio controls ${mode === 'pcm_only' ? 'autoplay' : ''} src="${wavDataUrl}" class="w-full h-8 mt-1"></audio>`;
+    }
+
+    function speakIfNaturalMode(text) {
+      if (document.getElementById('playback-mode').value !== 'webspeech_and_pcm') return;
+      if (!('speechSynthesis' in window) || !text) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 1.05;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function clearTranscript() {
+      document.getElementById('chat-feed').innerHTML = `<div class="text-center text-xs text-slate-500 py-10">Ready for voice input.</div>`;
+    }
+
+    function mergeFloatBuffers(buffers) {
+      let total = 0;
+      for (const b of buffers) total += b.length;
+      const res = new Float32Array(total);
+      let offset = 0;
+      for (const b of buffers) {
+        res.set(b, offset);
+        offset += b.length;
+      }
+      return res;
+    }
+
+    function encodeFloat32Wav(samples, sampleRate) {
+      const buf = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buf);
+      const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return buf;
+    }
+
+    function buildWavUrlFromPcmChunks(chunks, sampleRate) {
+      let totalBytes = 0;
+      for (const c of chunks) totalBytes += c.length;
+      const wavBuf = new ArrayBuffer(44 + totalBytes);
+      const view = new DataView(wavBuf);
+      const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + totalBytes, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, totalBytes, true);
+      const out = new Uint8Array(wavBuf);
+      let off = 44;
+      for (const c of chunks) { out.set(c, off); off += c.length; }
+      return `data:audio/wav;base64,${arrayBufferToBase64(wavBuf)}`;
+    }
+
+    function arrayBufferToBase64(buffer) {
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary);
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;' }[m]));
+    }
+  </script>
+</body>
+</html>
