@@ -390,8 +390,8 @@ def create_carousel():
 
     links = [
         ("GitHub Repository (Local Ollama + Realtime WS)", "https://github.com/jayshreeganesh/voice-ai-pipeline", "Complete source code, Dockerfile, docker-compose.yml, 10/10 tests & README."),
-        ("Voice Studio Interactive Playground", "https://voice-ai-pipeline.onrender.com/", "Test microphone capture, server sample WAVs, barge-in & latency waterfall."),
-        ("Swagger OpenAPI Documentation", "https://voice-ai-pipeline.onrender.com/docs", "REST endpoints for /voice/turn, /vad/analyze, /tts/synthesize & /v1/realtime.")
+        ("Voice Studio Interactive Playground", "https://voice-ai-pipeline-vyer.onrender.com/", "Test microphone capture, server sample WAVs, barge-in & latency waterfall."),
+        ("Swagger OpenAPI Documentation", "https://voice-ai-pipeline-vyer.onrender.com/docs", "REST endpoints for /voice/turn, /vad/analyze, /tts/synthesize & /v1/realtime.")
     ]
 
     for idx, (ltitle, lurl, ldesc) in enumerate(links):

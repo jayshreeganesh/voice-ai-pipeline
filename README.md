@@ -5,6 +5,7 @@
 [![WebSockets](https://img.shields.io/badge/Protocol-OpenAI%20Realtime%20WS-10b981.svg)](/v1/realtime)
 [![Docker](https://img.shields.io/badge/Docker%20Compose-Local%20Ollama%20Ready-2496ED.svg?logo=docker&logoColor=white)](docker-compose.yml)
 [![Tests](https://img.shields.io/badge/pytest-10%20passed-brightgreen.svg?logo=pytest)](tests/)
+[![Render](https://img.shields.io/badge/Render-Live%20Demo-46E3B7.svg?logo=render&logoColor=white)](https://voice-ai-pipeline-vyer.onrender.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A **full-duplex Voice AI Pipeline (`Speech in -> VAD -> STT -> LLM -> TTS -> Speech out`)** engineered for **100% local privacy** via Ollama, faster-whisper, and Kokoro/Piper TTS—with seamless cloud fallback and an **OpenAI Realtime API-compatible WebSocket server (`/v1/realtime`)**.
@@ -64,9 +65,12 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 Open your browser at:
-- **Voice Studio Playground:** [http://localhost:8000/](http://localhost:8000/)
-- **Swagger API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **OpenAI Realtime WebSocket:** `ws://localhost:8000/v1/realtime`
+- **Live Cloud Voice Studio:** [https://voice-ai-pipeline-vyer.onrender.com/](https://voice-ai-pipeline-vyer.onrender.com/)
+- **Live Swagger API Docs:** [https://voice-ai-pipeline-vyer.onrender.com/docs](https://voice-ai-pipeline-vyer.onrender.com/docs)
+- **Live Realtime WebSocket:** `wss://voice-ai-pipeline-vyer.onrender.com/v1/realtime`
+- **Local Voice Studio:** [http://localhost:8000/](http://localhost:8000/)
+- **Local API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Local Realtime WebSocket:** `ws://localhost:8000/v1/realtime`
 
 ---
 
